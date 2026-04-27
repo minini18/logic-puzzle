@@ -1,0 +1,683 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>논리 퀘스트: 물통과 모래시계 (V2)</title>
+    <style>
+        body {
+            font-family: 'Malgun Gothic', sans-serif;
+            background-color: #f0f4f8;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 10px;
+            margin: 0;
+            touch-action: pan-y; /* 캔버스 드래그 시 스크롤 방지 */
+        }
+        h1 { color: #2c3e50; margin-bottom: 5px; font-size: 1.8em; text-align: center; }
+        #level-info { font-size: 1.2em; color: #34495e; margin-bottom: 15px; font-weight: bold; text-align: center; }
+        
+        #layout-wrapper {
+            display: flex;
+            gap: 20px;
+            max-width: 900px;
+            width: 100%;
+            justify-content: center;
+            flex-wrap: wrap;
+        }
+
+        #game-container {
+            flex: 2;
+            min-width: 320px;
+            background-color: white;
+            padding: 20px;
+            border-radius: 15px;
+            box-shadow: 0 5px 20px rgba(0,0,0,0.1);
+            text-align: center;
+        }
+
+        #history-container {
+            flex: 1;
+            min-width: 250px;
+            background-color: white;
+            padding: 20px;
+            border-radius: 15px;
+            box-shadow: 0 5px 20px rgba(0,0,0,0.1);
+            display: flex;
+            flex-direction: column;
+            max-height: 550px;
+        }
+
+        #goal-desc { 
+            background: #ecf0f1; padding: 12px; border-radius: 8px; 
+            margin-bottom: 15px; border-left: 5px solid #3498db; font-size: 1.05em; text-align: left;
+        }
+        
+        canvas {
+            background-color: #ffffff;
+            border: 2px solid #ddd;
+            border-radius: 8px;
+            margin-bottom: 15px;
+            max-width: 100%;
+            cursor: grab;
+        }
+        canvas:active { cursor: grabbing; }
+        
+        .controls { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-bottom: 15px;}
+        button {
+            padding: 8px 15px;
+            font-size: 15px;
+            font-weight: bold;
+            cursor: pointer;
+            border: none;
+            border-radius: 5px;
+            background-color: #3498db;
+            color: white;
+            transition: background 0.3s;
+        }
+        button:hover { background-color: #2980b9; }
+        button:disabled { background-color: #bdc3c7; cursor: not-allowed; }
+        .btn-danger { background-color: #e74c3c; }
+        .btn-danger:hover { background-color: #c0392b; }
+        .btn-success { background-color: #2ecc71; }
+        .btn-success:hover { background-color: #27ae60; }
+        .btn-warning { background-color: #f39c12; }
+        .btn-warning:hover { background-color: #d35400; }
+        
+        #message { margin-top: 10px; font-size: 1.1em; font-weight: bold; min-height: 1.5em; }
+        
+        .level-selector { margin-top: 20px; display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+        .level-dot {
+            width: 32px; height: 32px; line-height: 32px; border-radius: 50%;
+            background: #ddd; cursor: pointer; font-size: 14px; font-weight: bold;
+            transition: transform 0.2s; text-align: center;
+        }
+        .level-dot:hover { transform: scale(1.1); }
+        .level-dot.active { background: #3498db; color: white; box-shadow: 0 0 8px rgba(52, 152, 219, 0.5);}
+        .level-dot.cleared { background: #2ecc71; color: white; }
+
+        /* History Panel Styles */
+        .history-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 2px solid #ecf0f1;
+            padding-bottom: 10px;
+            margin-bottom: 10px;
+            color: #2c3e50;
+        }
+        #historyList {
+            list-style: none;
+            padding: 0;
+            margin: 0;
+            flex-grow: 1;
+            overflow-y: auto;
+            text-align: left;
+        }
+        #historyList li {
+            padding: 8px;
+            border-bottom: 1px solid #f0f4f8;
+            font-size: 0.95em;
+            color: #34495e;
+            animation: fadeIn 0.3s ease-in;
+        }
+        #historyList li span.num { font-weight: bold; color: #3498db; display: inline-block; width: 25px;}
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(-5px); } to { opacity: 1; transform: translateY(0); } }
+
+    </style>
+</head>
+<body>
+
+<h1>수리 논리 퍼즐 퀘스트</h1>
+<div id="level-info">Level 1</div>
+
+<div id="layout-wrapper">
+    <!-- Left: Game Area -->
+    <div id="game-container">
+        <div id="goal-desc">목표: 물통 하나에 정확히 4L를 만드세요.</div>
+        
+        <!-- Canvas 크기를 늘려 글씨가 겹치지 않고 상호작용할 공간 확보 -->
+        <canvas id="gameCanvas" width="600" height="380"></canvas>
+        
+        <div id="controls" class="controls"></div>
+        <div id="message"></div>
+        
+        <div class="level-selector" id="levelSelector"></div>
+        <div style="margin-top: 20px;">
+            <button onclick="resetLevel()" class="btn-danger">↻ 현재 단계 다시 시작</button>
+        </div>
+    </div>
+
+    <!-- Right: History Area -->
+    <div id="history-container">
+        <div class="history-header">
+            <h3 style="margin: 0;">📜 행동 이력</h3>
+            <button onclick="undo()" id="undoBtn" class="btn-warning" disabled>↩ 이전 취소</button>
+        </div>
+        <ul id="historyList"></ul>
+    </div>
+</div>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const msgEl = document.getElementById('message');
+    const levelInfoEl = document.getElementById('level-info');
+    const goalDescEl = document.getElementById('goal-desc');
+    const controlsEl = document.getElementById('controls');
+    
+    const levels = [
+        // Type 0: Water Jug
+        { type: 0, aMax: 3, bMax: 5, target: 4, desc: "3L와 5L 물통으로 4L를 만드세요.<br><small>* 물통을 왼쪽 끝으로 드래그하면 물을 채우고, 오른쪽 끝으로 드래그하면 버립니다. 다른 물통과 겹치면 물을 붓습니다.</small>" },
+        { type: 0, aMax: 5, bMax: 7, target: 4, desc: "5L와 7L 물통으로 4L를 만드세요." },
+        { type: 0, aMax: 4, bMax: 9, target: 6, desc: "4L와 9L 물통으로 6L를 만드세요." },
+        { type: 0, aMax: 3, bMax: 7, target: 5, desc: "3L와 7L 물통으로 5L를 만드세요." },
+        { type: 0, aMax: 7, bMax: 11, target: 2, desc: "7L와 11L 물통으로 2L를 만드세요." },
+        // Type 1: Hourglass
+        { type: 1, aMax: 4, bMax: 7, target: 9, desc: "4분과 7분 모래시계로 정확히 9분을 측정하세요.<br><small>* 처음엔 모래가 아래에 있습니다. 뒤집은 후 '측정 시작' 버튼을 눌러야 누적 시간이 기록됩니다.</small>" },
+        { type: 1, aMax: 5, bMax: 7, target: 11, desc: "5분과 7분 모래시계를 이용해 정확히 11분의 시간을 측정하세요." },
+        { type: 1, aMax: 3, bMax: 5, target: 7, desc: "3분과 5분 모래시계를 이용해 정확히 7분의 시간을 측정하세요." },
+        { type: 1, aMax: 7, bMax: 11, target: 15, desc: "7분과 11분 모래시계를 이용해 정확히 15분의 시간을 측정하세요." },
+        { type: 1, aMax: 4, bMax: 9, target: 14, desc: "4분과 9분 모래시계를 이용해 정확히 14분의 시간을 측정하세요." }
+    ];
+
+    let currentLevelIdx = 0;
+    let gameState = {};
+    let historyStack = [];
+    let clearedLevels = new Set();
+    let isGameOver = false;
+
+    // Canvas Drag Objects
+    let jugs = [];
+    let isDragging = false;
+    let dragItem = null;
+    let offsetX = 0;
+    let offsetY = 0;
+
+    function initLevel(idx) {
+        currentLevelIdx = idx;
+        const level = levels[idx];
+        levelInfoEl.innerText = `[ Level ${idx + 1} / 10 ] ${level.type === 0 ? '물통 퍼즐 💧' : '모래시계 퍼즐 ⏳'}`;
+        goalDescEl.innerHTML = `🎯 목표: ${level.desc}`;
+        msgEl.innerText = "";
+        isGameOver = false;
+        
+        historyStack = [];
+        updateHistoryUI();
+
+        if (level.type === 0) {
+            gameState = { a: 0, b: 0 };
+            // 물통 좌표 초기화
+            jugs = [
+                { id: 'A', startX: 180, startY: 300, x: 180, y: 300, w: 80, max: level.aMax },
+                { id: 'B', startX: 340, startY: 300, x: 340, y: 300, w: 80, max: level.bMax }
+            ];
+        } else {
+            // 모래시계는 처음에 모든 모래가 아래(Down)에 위치함
+            gameState = { aUp: 0, aDown: level.aMax, bUp: 0, bDown: level.bMax, elapsed: 0, aFlowing: false, bFlowing: false, isMeasuring: false };
+        }
+        
+        createButtons();
+        updateSelector();
+        draw();
+    }
+
+    function saveState(actionName) {
+        // 현재 상태를 문자열화하여 깊은 복사
+        historyStack.push({
+            action: actionName,
+            state: JSON.parse(JSON.stringify(gameState))
+        });
+        updateHistoryUI();
+    }
+
+    function undo() {
+        if (historyStack.length === 0 || isGameOver) return;
+        
+        const last = historyStack.pop();
+        gameState = JSON.parse(JSON.stringify(last.state));
+        
+        // 드래그 중이었다면 해제 및 위치 초기화
+        isDragging = false;
+        dragItem = null;
+        if (levels[currentLevelIdx].type === 0) {
+            jugs[0].x = jugs[0].startX; jugs[0].y = jugs[0].startY;
+            jugs[1].x = jugs[1].startX; jugs[1].y = jugs[1].startY;
+        }
+
+        updateHistoryUI();
+        createButtons(); // 모래시계 버튼(측정 시작 등) 상태 복구
+        msgEl.innerText = "↩ 이전 행동을 취소했습니다.";
+        msgEl.style.color = "#f39c12";
+        draw();
+    }
+
+    function updateHistoryUI() {
+        const list = document.getElementById('historyList');
+        const undoBtn = document.getElementById('undoBtn');
+        list.innerHTML = "";
+        
+        historyStack.forEach((h, i) => {
+            let li = document.createElement('li');
+            li.innerHTML = `<span class="num">${i+1}.</span> ${h.action}`;
+            list.appendChild(li);
+        });
+        
+        // 스크롤 맨 아래로 이동
+        list.scrollTop = list.scrollHeight;
+        undoBtn.disabled = historyStack.length === 0 || isGameOver;
+    }
+
+    function createButtons() {
+        controlsEl.innerHTML = "";
+        const level = levels[currentLevelIdx];
+        
+        if (level.type === 0) {
+            // 물통은 드래그로 조작하므로, 가이드 메시지만 추가하거나 생략 가능
+            // 편의를 위해 최소한의 버튼만 제공 (선택적)
+            controlsEl.innerHTML = "<span style='color:#7f8c8d; font-weight:bold;'>💡 물통을 드래그하여 양옆이나 다른 물통 위로 옮겨보세요!</span>";
+        } else {
+            // 모래시계 버튼들
+            const btnData = [
+                { text: "A 뒤집기 ↻", action: () => { 
+                    saveState("모래시계 A 뒤집기");
+                    let temp = gameState.aUp; gameState.aUp = gameState.aDown; gameState.aDown = temp;
+                    gameState.aFlowing = (gameState.aUp > 0);
+                } },
+                { text: "B 뒤집기 ↻", action: () => { 
+                    saveState("모래시계 B 뒤집기");
+                    let temp = gameState.bUp; gameState.bUp = gameState.bDown; gameState.bDown = temp;
+                    gameState.bFlowing = (gameState.bUp > 0);
+                } },
+                { text: "시간 흐르게 하기 ⏳", action: () => { passTime(); } }
+            ];
+
+            btnData.forEach(data => {
+                const btn = document.createElement('button');
+                btn.innerText = data.text;
+                btn.onclick = () => { data.action(); draw(); checkWin(); };
+                controlsEl.appendChild(btn);
+            });
+
+            // 측정 시작 버튼 (아직 시작 안했을 때만 표시)
+            if (!gameState.isMeasuring) {
+                const startBtn = document.createElement('button');
+                startBtn.innerText = "⏱️ 지금부터 측정 시작";
+                startBtn.className = "btn-success";
+                startBtn.onclick = () => {
+                    saveState("⏱️ 측정 시작");
+                    gameState.isMeasuring = true;
+                    createButtons(); // 버튼 재렌더링하여 시작버튼 숨김
+                    draw();
+                };
+                controlsEl.appendChild(startBtn);
+            }
+        }
+    }
+
+    function passTime() {
+        if (!gameState.aFlowing && !gameState.bFlowing) {
+            msgEl.innerText = "흐를 모래가 없습니다. 모래시계를 뒤집으세요!";
+            msgEl.style.color = "#e74c3c";
+            return;
+        }
+        
+        let times = [];
+        if (gameState.aFlowing) times.push(gameState.aUp);
+        if (gameState.bFlowing) times.push(gameState.bUp);
+        
+        let dt = Math.min(...times);
+        
+        saveState(`시간 흐름 (${dt}분)`);
+
+        if (gameState.isMeasuring) {
+            gameState.elapsed += dt;
+        }
+        
+        if (gameState.aFlowing) {
+            gameState.aUp -= dt; gameState.aDown += dt;
+            if (gameState.aUp === 0) gameState.aFlowing = false;
+        }
+        if (gameState.bFlowing) {
+            gameState.bUp -= dt; gameState.bDown += dt;
+            if (gameState.bUp === 0) gameState.bFlowing = false;
+        }
+
+        if (gameState.isMeasuring) {
+            msgEl.innerText = `⏳ ${dt}분이 흘렀습니다. (누적 측정 시간: ${gameState.elapsed}분)`;
+            msgEl.style.color = "#2c3e50";
+        } else {
+            msgEl.innerText = `⏳ ${dt}분이 흘렀습니다. (측정 시작 전)`;
+            msgEl.style.color = "#7f8c8d";
+        }
+    }
+
+    function checkWin() {
+        const level = levels[currentLevelIdx];
+        if (level.type === 0) {
+            if (gameState.a === level.target || gameState.b === level.target) {
+                victory();
+            } else {
+                msgEl.innerText = "";
+            }
+        } else {
+            if (gameState.elapsed === level.target) {
+                victory();
+            } else if (gameState.isMeasuring && gameState.elapsed > level.target) {
+                msgEl.innerText = "❌ 목표 시간을 초과했습니다! 취소버튼이나 다시시작을 누르세요.";
+                msgEl.style.color = "#e74c3c";
+            }
+        }
+    }
+
+    function victory() {
+        isGameOver = true;
+        msgEl.innerText = "🎉 정답입니다! 다음 단계로 넘어갑니다.";
+        msgEl.style.color = "#27ae60";
+        clearedLevels.add(currentLevelIdx);
+        updateSelector();
+        updateHistoryUI(); // 취소 버튼 비활성화용
+        
+        Array.from(controlsEl.children).forEach(btn => btn.disabled = true);
+
+        setTimeout(() => {
+            if (currentLevelIdx < levels.length - 1) {
+                initLevel(currentLevelIdx + 1);
+            } else {
+                msgEl.innerText = "🏆 축하합니다! 모든 퍼즐을 마스터하셨습니다!";
+            }
+        }, 2500);
+    }
+
+    function resetLevel() {
+        initLevel(currentLevelIdx);
+    }
+
+    function updateSelector() {
+        const sel = document.getElementById('levelSelector');
+        sel.innerHTML = "";
+        levels.forEach((_, i) => {
+            const dot = document.createElement('div');
+            dot.className = "level-dot";
+            if (i === currentLevelIdx) dot.classList.add('active');
+            if (clearedLevels.has(i)) dot.classList.add('cleared');
+            dot.innerText = i + 1;
+            dot.onclick = () => { if(!isDragging) initLevel(i); };
+            sel.appendChild(dot);
+        });
+    }
+
+    // --- 드래그 앤 드롭 로직 (마우스 & 터치 통합) ---
+    function getEventPos(canvas, evt) {
+        const rect = canvas.getBoundingClientRect();
+        const clientX = evt.touches ? evt.touches[0].clientX : evt.clientX;
+        const clientY = evt.touches ? evt.touches[0].clientY : evt.clientY;
+        return {
+            x: (clientX - rect.left) * (canvas.width / rect.width),
+            y: (clientY - rect.top) * (canvas.height / rect.height)
+        };
+    }
+
+    function handleStart(e) {
+        if (levels[currentLevelIdx].type !== 0 || isGameOver) return;
+        const pos = getEventPos(canvas, e);
+        
+        for (let jug of jugs) {
+            let h = jug.max * 15; // 높이 계산
+            // 클릭된 영역이 물통 사각형 내부인지 확인
+            if (pos.x >= jug.x && pos.x <= jug.x + jug.w && pos.y >= jug.y - h && pos.y <= jug.y) {
+                isDragging = true;
+                dragItem = jug;
+                offsetX = pos.x - jug.x;
+                offsetY = pos.y - jug.y;
+                if(e.type === "touchstart") e.preventDefault();
+                break;
+            }
+        }
+    }
+
+    function handleMove(e) {
+        if (!isDragging || !dragItem) return;
+        if(e.type === "touchmove") e.preventDefault();
+        
+        const pos = getEventPos(canvas, e);
+        dragItem.x = pos.x - offsetX;
+        dragItem.y = pos.y - offsetY;
+        draw();
+    }
+
+    function handleEnd(e) {
+        if (!isDragging || !dragItem) return;
+        
+        let centerX = dragItem.x + dragItem.w / 2;
+        let targetJug = jugs.find(j => j.id !== dragItem.id);
+        let actionTaken = false;
+        let sourceKey = dragItem.id.toLowerCase();
+        let targetKey = targetJug.id.toLowerCase();
+
+        // 1. 채우기 영역 (왼쪽)
+        if (centerX < 110) {
+            if(gameState[sourceKey] < dragItem.max) {
+                saveState(`${dragItem.id} 물통 가득 채우기`);
+                gameState[sourceKey] = dragItem.max;
+                actionTaken = true;
+            }
+        } 
+        // 2. 비우기 영역 (오른쪽)
+        else if (centerX > canvas.width - 110) {
+            if(gameState[sourceKey] > 0) {
+                saveState(`${dragItem.id} 물통 비우기`);
+                gameState[sourceKey] = 0;
+                actionTaken = true;
+            }
+        } 
+        // 3. 물통간 병합 (충돌 확인)
+        else {
+            let h1 = dragItem.max * 15;
+            let h2 = targetJug.max * 15;
+            // 두 물통의 바운딩 박스가 겹치는지 체크
+            let isIntersecting = !(
+                targetJug.x > dragItem.x + dragItem.w || 
+                targetJug.x + targetJug.w < dragItem.x || 
+                targetJug.y - h2 > dragItem.y ||
+                targetJug.y < dragItem.y - h1
+            );
+
+            if (isIntersecting && gameState[sourceKey] > 0 && gameState[targetKey] < targetJug.max) {
+                saveState(`${dragItem.id}에서 ${targetJug.id}(으)로 붓기`);
+                let amount = Math.min(gameState[sourceKey], targetJug.max - gameState[targetKey]);
+                gameState[sourceKey] -= amount;
+                gameState[targetKey] += amount;
+                actionTaken = true;
+            }
+        }
+
+        // 제자리로 복귀
+        dragItem.x = dragItem.startX;
+        dragItem.y = dragItem.startY;
+        isDragging = false;
+        dragItem = null;
+        
+        draw();
+        if (actionTaken) checkWin();
+    }
+
+    // 마우스 이벤트
+    canvas.addEventListener('mousedown', handleStart);
+    canvas.addEventListener('mousemove', handleMove);
+    canvas.addEventListener('mouseup', handleEnd);
+    canvas.addEventListener('mouseleave', handleEnd);
+    // 터치 이벤트
+    canvas.addEventListener('touchstart', handleStart, {passive: false});
+    canvas.addEventListener('touchmove', handleMove, {passive: false});
+    canvas.addEventListener('touchend', handleEnd, {passive: false});
+
+    // --- 그리기 함수 ---
+    function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        const level = levels[currentLevelIdx];
+        
+        if (level.type === 0) {
+            // 왼쪽 영역 (물 채우기)
+            ctx.fillStyle = "rgba(52, 152, 219, 0.1)";
+            ctx.fillRect(0, 0, 110, canvas.height);
+            ctx.fillStyle = "#2980b9";
+            ctx.font = "bold 18px 'Malgun Gothic'";
+            ctx.fillText("💧 채우기", 15, canvas.height/2);
+
+            // 오른쪽 영역 (물 버리기)
+            ctx.fillStyle = "rgba(231, 76, 60, 0.1)";
+            ctx.fillRect(canvas.width - 110, 0, 110, canvas.height);
+            ctx.fillStyle = "#c0392b";
+            ctx.fillText("🗑️ 버리기", canvas.width - 95, canvas.height/2);
+
+            // 드래그 아이템이 아닌 것들을 먼저 그리기
+            jugs.forEach(jug => {
+                if (jug !== dragItem) {
+                    drawJug(jug.x, jug.y, jug.w, jug.max, gameState[jug.id.toLowerCase()], jug.id);
+                }
+            });
+            // 드래그 중인 아이템은 맨 마지막에 그려서 위에 오도록 함
+            if(dragItem) drawJug(dragItem.x, dragItem.y, dragItem.w, dragItem.max, gameState[dragItem.id.toLowerCase()], dragItem.id, true);
+
+        } else {
+            // 모래시계 그리기
+            drawHourglass(150, 70, 80, 160, level.aMax, gameState.aUp, gameState.aDown, "A");
+            drawHourglass(370, 70, 80, 160, level.bMax, gameState.bUp, gameState.bDown, "B");
+            
+            // 텍스트 아래로 이동 (y: 350)
+            ctx.fillStyle = gameState.isMeasuring ? "#e74c3c" : "#7f8c8d";
+            ctx.font = "bold 22px 'Malgun Gothic'";
+            ctx.textAlign = "center";
+            ctx.fillText(`현재 누적 측정 시간: ${gameState.elapsed} 분`, canvas.width/2, 330);
+            
+            if(!gameState.isMeasuring) {
+                ctx.font = "14px 'Malgun Gothic'";
+                ctx.fillText("(측정 시작 버튼을 눌러야 기록됩니다)", canvas.width/2, 355);
+            }
+            ctx.textAlign = "left"; // reset
+        }
+    }
+
+    function drawJug(x, y, width, max, current, label, isHover = false) {
+        const unitHeight = 15;
+        const height = max * unitHeight;
+        const fillHeight = current * unitHeight;
+        
+        ctx.strokeStyle = isHover ? "#2c3e50" : "#7f8c8d";
+        ctx.lineWidth = isHover ? 6 : 4;
+        
+        // 그림자 효과 (드래그 중일때)
+        if(isHover) {
+            ctx.shadowColor = 'rgba(0,0,0,0.3)';
+            ctx.shadowBlur = 10;
+            ctx.shadowOffsetX = 5;
+            ctx.shadowOffsetY = 5;
+        }
+
+        ctx.beginPath();
+        ctx.moveTo(x, y - height);
+        ctx.lineTo(x, y);
+        ctx.lineTo(x + width, y);
+        ctx.lineTo(x + width, y - height);
+        ctx.stroke();
+        
+        // 그림자 리셋
+        ctx.shadowColor = 'transparent';
+
+        if (current > 0) {
+            ctx.fillStyle = "rgba(52, 152, 219, 0.75)";
+            ctx.fillRect(x + 2, y - fillHeight, width - 4, fillHeight);
+            ctx.strokeStyle = "rgba(41, 128, 185, 0.9)";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(x + 2, y - fillHeight);
+            ctx.lineTo(x + width - 2, y - fillHeight);
+            ctx.stroke();
+        }
+        
+        ctx.strokeStyle = "#bdc3c7";
+        ctx.lineWidth = 1;
+        for(let i=1; i<=max; i++) {
+            ctx.beginPath();
+            ctx.moveTo(x, y - i * unitHeight);
+            ctx.lineTo(x + 10, y - i * unitHeight);
+            ctx.stroke();
+        }
+        
+        ctx.fillStyle = "#2c3e50";
+        ctx.font = "bold 18px 'Malgun Gothic'";
+        ctx.textAlign = "center";
+        ctx.fillText(`물통 ${label}`, x + width/2, y + 25);
+        ctx.fillStyle = "#e74c3c";
+        ctx.font = "bold 16px 'Malgun Gothic'";
+        ctx.fillText(`${current} / ${max}L`, x + width/2, y + 45);
+        ctx.textAlign = "left";
+    }
+
+    function drawHourglass(x, y, width, height, max, up, down, label) {
+        ctx.strokeStyle = "#7f8c8d";
+        ctx.lineWidth = 3;
+        
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + width, y);
+        ctx.lineTo(x + width/2 + 5, y + height/2);
+        ctx.lineTo(x + width, y + height);
+        ctx.lineTo(x, y + height);
+        ctx.lineTo(x + width/2 - 5, y + height/2);
+        ctx.closePath();
+        ctx.stroke();
+        
+        // 위쪽 모래
+        if (up > 0) {
+            let upRatio = up / max;
+            let mY = y + (height/2) * (1 - upRatio); 
+            let mWidth = width * upRatio;
+            let offsetX = (width - mWidth) / 2;
+            
+            ctx.fillStyle = "#f39c12";
+            ctx.beginPath();
+            ctx.moveTo(x + offsetX, mY);
+            ctx.lineTo(x + width - offsetX, mY);
+            ctx.lineTo(x + width/2, y + height/2 - 2);
+            ctx.fill();
+        }
+
+        // 아래쪽 모래
+        if (down > 0) {
+            let downRatio = down / max;
+            let mHeight = (height/2) * downRatio;
+            let mWidth = width * downRatio;
+            let offsetX = (width - mWidth) / 2;
+            
+            ctx.fillStyle = "#f39c12";
+            ctx.beginPath();
+            ctx.moveTo(x + width/2, y + height/2 + 2);
+            ctx.lineTo(x + offsetX, y + height);
+            ctx.lineTo(x + width - offsetX, y + height);
+            ctx.fill();
+        }
+        
+        // 모래양 숫자 표시 (위/아래 정중앙)
+        ctx.fillStyle = "#000";
+        ctx.font = "bold 16px Arial";
+        ctx.textAlign = "center";
+        if(up > 0) ctx.fillText(up, x + width/2, y + height/4 + 8);
+        if(down > 0) ctx.fillText(down, x + width/2, y + height*3/4 + 8);
+
+        // 하단 라벨
+        ctx.fillStyle = "#2c3e50";
+        ctx.font = "bold 18px 'Malgun Gothic'";
+        ctx.fillText(`모래시계 ${label}`, x + width/2, y + height + 25);
+        ctx.textAlign = "left";
+    }
+
+    // 윈도우 로드 시 게임 초기화
+    window.onload = function() {
+        initLevel(0);
+    };
+</script>
+</body>
+</html>
