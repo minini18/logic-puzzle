@@ -187,6 +187,9 @@
     let historyStack = [];
     let clearedLevels = new Set();
     let isGameOver = false;
+    
+    // 🔥 새로 추가된 부분: 클리어 기록(상태, 행동 이력, 최소 횟수) 보관
+    let levelBestData = {}; 
 
     // Canvas Drag Objects
     let jugs = [];
@@ -195,30 +198,46 @@
     let offsetX = 0;
     let offsetY = 0;
 
-    function initLevel(idx) {
+    // forcePlay = true 이면 클리어한 스테이지라도 강제로 초기화하여 다시 시작함
+    function initLevel(idx, forcePlay = false) {
         currentLevelIdx = idx;
         const level = levels[idx];
-        levelInfoEl.innerText = `[ Level ${idx + 1} / 10 ] ${level.type === 0 ? '물통 퍼즐 💧' : '모래시계 퍼즐 ⏳'}`;
-        goalDescEl.innerHTML = `🎯 목표: ${level.desc}`;
-        msgEl.innerText = "";
-        isGameOver = false;
-        
-        historyStack = [];
-        updateHistoryUI();
+        const bestData = levelBestData[idx];
+        let isReplayMode = false;
 
-        if (level.type === 0) {
-            gameState = { a: 0, b: 0 };
-            // 물통 좌표 초기화
-            jugs = [
-                { id: 'A', startX: 180, startY: 300, x: 180, y: 300, w: 80, max: level.aMax },
-                { id: 'B', startX: 340, startY: 300, x: 340, y: 300, w: 80, max: level.bMax }
-            ];
+        // 이미 성공한 기록이 있고, 강제 시작이 아니면(스테이지 이동 등으로 접근 시) 이전 기록 불러오기
+        if (bestData && !forcePlay) {
+            gameState = JSON.parse(JSON.stringify(bestData.state));
+            historyStack = JSON.parse(JSON.stringify(bestData.history));
+            isGameOver = true;
+            isReplayMode = true;
         } else {
-            // 모래시계는 처음에 모든 모래가 아래(Down)에 위치함
-            gameState = { aUp: 0, aDown: level.aMax, bUp: 0, bDown: level.bMax, elapsed: 0, aFlowing: false, bFlowing: false, isMeasuring: false };
+            historyStack = [];
+            isGameOver = false;
+            if (level.type === 0) {
+                gameState = { a: 0, b: 0 };
+                jugs = [
+                    { id: 'A', startX: 180, startY: 300, x: 180, y: 300, w: 80, max: level.aMax },
+                    { id: 'B', startX: 340, startY: 300, x: 340, y: 300, w: 80, max: level.bMax }
+                ];
+            } else {
+                gameState = { aUp: 0, aDown: level.aMax, bUp: 0, bDown: level.bMax, elapsed: 0, aFlowing: false, bFlowing: false, isMeasuring: false };
+            }
         }
         
-        createButtons();
+        let bestMovesText = bestData ? `<span style="color:#e74c3c; font-size: 0.85em; margin-left:10px;">(🏆 최소 횟수: ${bestData.moves}회)</span>` : "";
+        levelInfoEl.innerHTML = `[ Level ${idx + 1} / 10 ] ${level.type === 0 ? '물통 퍼즐 💧' : '모래시계 퍼즐 ⏳'} ${bestMovesText}`;
+        goalDescEl.innerHTML = `🎯 목표: ${level.desc}`;
+        
+        if (isReplayMode) {
+            msgEl.innerText = "🎉 클리어한 스테이지입니다. 이전 행동 이력을 확인하거나 다시 시작할 수 있습니다.";
+            msgEl.style.color = "#2c3e50";
+        } else {
+            msgEl.innerText = "";
+        }
+
+        updateHistoryUI();
+        createButtons(isReplayMode);
         updateSelector();
         draw();
     }
@@ -269,13 +288,23 @@
         undoBtn.disabled = historyStack.length === 0 || isGameOver;
     }
 
-    function createButtons() {
+    function createButtons(isReplayMode = false) {
         controlsEl.innerHTML = "";
         const level = levels[currentLevelIdx];
         
+        if (isReplayMode) {
+            // 기록 보기 모드일 때는 추가 조작을 방지하기 위해 다음 단계 이동 버튼만 표시
+            if (currentLevelIdx < levels.length - 1) {
+                const nextBtn = document.createElement('button');
+                nextBtn.innerText = "▶ 다음 단계로";
+                nextBtn.className = "btn-success";
+                nextBtn.onclick = () => initLevel(currentLevelIdx + 1);
+                controlsEl.appendChild(nextBtn);
+            }
+            return;
+        }
+
         if (level.type === 0) {
-            // 물통은 드래그로 조작하므로, 가이드 메시지만 추가하거나 생략 가능
-            // 편의를 위해 최소한의 버튼만 제공 (선택적)
             controlsEl.innerHTML = "<span style='color:#7f8c8d; font-weight:bold;'>💡 물통을 드래그하여 양옆이나 다른 물통 위로 옮겨보세요!</span>";
         } else {
             // 모래시계 버튼들
@@ -354,6 +383,7 @@
     }
 
     function checkWin() {
+        if (isGameOver) return; // 이미 끝난 상태면 무시
         const level = levels[currentLevelIdx];
         if (level.type === 0) {
             if (gameState.a === level.target || gameState.b === level.target) {
@@ -371,27 +401,56 @@
         }
     }
 
+    // 성공 처리 로직 수정: 바로 넘어가지 않고 확인 버튼 출력 및 최소 횟수 저장
     function victory() {
         isGameOver = true;
-        msgEl.innerText = "🎉 정답입니다! 다음 단계로 넘어갑니다.";
-        msgEl.style.color = "#27ae60";
         clearedLevels.add(currentLevelIdx);
-        updateSelector();
-        updateHistoryUI(); // 취소 버튼 비활성화용
         
-        Array.from(controlsEl.children).forEach(btn => btn.disabled = true);
+        const currentMoves = historyStack.length;
+        const existingBest = levelBestData[currentLevelIdx];
+        let isNewRecord = false;
+        
+        // 기존 기록이 없거나, 현재 기록이 더 적은 이동 횟수라면 갱신
+        if (!existingBest || currentMoves < existingBest.moves) {
+            levelBestData[currentLevelIdx] = {
+                moves: currentMoves,
+                history: JSON.parse(JSON.stringify(historyStack)),
+                state: JSON.parse(JSON.stringify(gameState))
+            };
+            isNewRecord = true;
+        }
 
-        setTimeout(() => {
+        updateHistoryUI(); // 취소 버튼 비활성화용
+        updateSelector();
+        
+        controlsEl.innerHTML = ""; // 기존 조작 버튼 제거
+
+        let resultMsg = `🎉 정답입니다! (총 행동: ${currentMoves}회)`;
+        if (isNewRecord && existingBest) {
+            resultMsg += ` 🏆 신기록 단축!`;
+        }
+        msgEl.innerText = resultMsg;
+        msgEl.style.color = "#27ae60";
+
+        // 확인 버튼 생성
+        const confirmBtn = document.createElement('button');
+        confirmBtn.innerText = currentLevelIdx < levels.length - 1 ? "✅ 확인 (다음 단계로)" : "🏆 확인 (엔딩 보기)";
+        confirmBtn.className = "btn-success";
+        confirmBtn.style.padding = "12px 25px";
+        confirmBtn.style.fontSize = "18px";
+        confirmBtn.onclick = () => {
             if (currentLevelIdx < levels.length - 1) {
                 initLevel(currentLevelIdx + 1);
             } else {
                 msgEl.innerText = "🏆 축하합니다! 모든 퍼즐을 마스터하셨습니다!";
+                controlsEl.innerHTML = "";
             }
-        }, 2500);
+        };
+        controlsEl.appendChild(confirmBtn);
     }
 
     function resetLevel() {
-        initLevel(currentLevelIdx);
+        initLevel(currentLevelIdx, true); // 강제로(forcePlay=true) 초기 상태로 불러옴
     }
 
     function updateSelector() {
@@ -424,8 +483,7 @@
         const pos = getEventPos(canvas, e);
         
         for (let jug of jugs) {
-            let h = jug.max * 15; // 높이 계산
-            // 클릭된 영역이 물통 사각형 내부인지 확인
+            let h = jug.max * 15;
             if (pos.x >= jug.x && pos.x <= jug.x + jug.w && pos.y >= jug.y - h && pos.y <= jug.y) {
                 isDragging = true;
                 dragItem = jug;
@@ -456,7 +514,6 @@
         let sourceKey = dragItem.id.toLowerCase();
         let targetKey = targetJug.id.toLowerCase();
 
-        // 1. 채우기 영역 (왼쪽)
         if (centerX < 110) {
             if(gameState[sourceKey] < dragItem.max) {
                 saveState(`${dragItem.id} 물통 가득 채우기`);
@@ -464,7 +521,6 @@
                 actionTaken = true;
             }
         } 
-        // 2. 비우기 영역 (오른쪽)
         else if (centerX > canvas.width - 110) {
             if(gameState[sourceKey] > 0) {
                 saveState(`${dragItem.id} 물통 비우기`);
@@ -472,11 +528,9 @@
                 actionTaken = true;
             }
         } 
-        // 3. 물통간 병합 (충돌 확인)
         else {
             let h1 = dragItem.max * 15;
             let h2 = targetJug.max * 15;
-            // 두 물통의 바운딩 박스가 겹치는지 체크
             let isIntersecting = !(
                 targetJug.x > dragItem.x + dragItem.w || 
                 targetJug.x + targetJug.w < dragItem.x || 
@@ -493,7 +547,6 @@
             }
         }
 
-        // 제자리로 복귀
         dragItem.x = dragItem.startX;
         dragItem.y = dragItem.startY;
         isDragging = false;
@@ -503,12 +556,10 @@
         if (actionTaken) checkWin();
     }
 
-    // 마우스 이벤트
     canvas.addEventListener('mousedown', handleStart);
     canvas.addEventListener('mousemove', handleMove);
     canvas.addEventListener('mouseup', handleEnd);
     canvas.addEventListener('mouseleave', handleEnd);
-    // 터치 이벤트
     canvas.addEventListener('touchstart', handleStart, {passive: false});
     canvas.addEventListener('touchmove', handleMove, {passive: false});
     canvas.addEventListener('touchend', handleEnd, {passive: false});
@@ -519,34 +570,28 @@
         const level = levels[currentLevelIdx];
         
         if (level.type === 0) {
-            // 왼쪽 영역 (물 채우기)
             ctx.fillStyle = "rgba(52, 152, 219, 0.1)";
             ctx.fillRect(0, 0, 110, canvas.height);
             ctx.fillStyle = "#2980b9";
             ctx.font = "bold 18px 'Malgun Gothic'";
             ctx.fillText("💧 채우기", 15, canvas.height/2);
 
-            // 오른쪽 영역 (물 버리기)
             ctx.fillStyle = "rgba(231, 76, 60, 0.1)";
             ctx.fillRect(canvas.width - 110, 0, 110, canvas.height);
             ctx.fillStyle = "#c0392b";
             ctx.fillText("🗑️ 버리기", canvas.width - 95, canvas.height/2);
 
-            // 드래그 아이템이 아닌 것들을 먼저 그리기
             jugs.forEach(jug => {
                 if (jug !== dragItem) {
                     drawJug(jug.x, jug.y, jug.w, jug.max, gameState[jug.id.toLowerCase()], jug.id);
                 }
             });
-            // 드래그 중인 아이템은 맨 마지막에 그려서 위에 오도록 함
             if(dragItem) drawJug(dragItem.x, dragItem.y, dragItem.w, dragItem.max, gameState[dragItem.id.toLowerCase()], dragItem.id, true);
 
         } else {
-            // 모래시계 그리기
             drawHourglass(150, 70, 80, 160, level.aMax, gameState.aUp, gameState.aDown, "A");
             drawHourglass(370, 70, 80, 160, level.bMax, gameState.bUp, gameState.bDown, "B");
             
-            // 텍스트 아래로 이동 (y: 350)
             ctx.fillStyle = gameState.isMeasuring ? "#e74c3c" : "#7f8c8d";
             ctx.font = "bold 22px 'Malgun Gothic'";
             ctx.textAlign = "center";
@@ -556,7 +601,7 @@
                 ctx.font = "14px 'Malgun Gothic'";
                 ctx.fillText("(측정 시작 버튼을 눌러야 기록됩니다)", canvas.width/2, 355);
             }
-            ctx.textAlign = "left"; // reset
+            ctx.textAlign = "left"; 
         }
     }
 
@@ -568,7 +613,6 @@
         ctx.strokeStyle = isHover ? "#2c3e50" : "#7f8c8d";
         ctx.lineWidth = isHover ? 6 : 4;
         
-        // 그림자 효과 (드래그 중일때)
         if(isHover) {
             ctx.shadowColor = 'rgba(0,0,0,0.3)';
             ctx.shadowBlur = 10;
@@ -583,7 +627,6 @@
         ctx.lineTo(x + width, y - height);
         ctx.stroke();
         
-        // 그림자 리셋
         ctx.shadowColor = 'transparent';
 
         if (current > 0) {
@@ -630,7 +673,6 @@
         ctx.closePath();
         ctx.stroke();
         
-        // 위쪽 모래
         if (up > 0) {
             let upRatio = up / max;
             let mY = y + (height/2) * (1 - upRatio); 
@@ -645,7 +687,6 @@
             ctx.fill();
         }
 
-        // 아래쪽 모래
         if (down > 0) {
             let downRatio = down / max;
             let mHeight = (height/2) * downRatio;
@@ -660,21 +701,18 @@
             ctx.fill();
         }
         
-        // 모래양 숫자 표시 (위/아래 정중앙)
         ctx.fillStyle = "#000";
         ctx.font = "bold 16px Arial";
         ctx.textAlign = "center";
         if(up > 0) ctx.fillText(up, x + width/2, y + height/4 + 8);
         if(down > 0) ctx.fillText(down, x + width/2, y + height*3/4 + 8);
 
-        // 하단 라벨
         ctx.fillStyle = "#2c3e50";
         ctx.font = "bold 18px 'Malgun Gothic'";
         ctx.fillText(`모래시계 ${label}`, x + width/2, y + height + 25);
         ctx.textAlign = "left";
     }
 
-    // 윈도우 로드 시 게임 초기화
     window.onload = function() {
         initLevel(0);
     };
